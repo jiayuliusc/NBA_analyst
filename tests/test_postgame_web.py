@@ -207,9 +207,9 @@ class PostgameWebTests(unittest.TestCase):
             patch.object(ask_nba, "HTTPSConnection") as connect,
         ):
             for question in (
-                "How did Stephen Curry play?",
-                "How did Stephen Curry play on 2026-02-30?",
-                "How did Stephen Curry play in his last game and what are his season averages?",
+                "",
+                "Curry\x00",
+                "x" * (ask_nba.MAX_QUESTION_CHARS + 1),
             ):
                 with self.subTest(question=question):
                     code, headers, page = self.request("POST", "/ask", {"question": question})
@@ -219,8 +219,13 @@ class PostgameWebTests(unittest.TestCase):
 
             location = self.submit_question("How did Stephen Curry play on 2026-01-04?")
             job = self.wait_for_stage(location, {"complete", "failed"})
-            self.assertEqual(job["stage"], "failed")
-            self.assertEqual(job["error"], "No local box score for Stephen Curry on 2026-01-04.")
+            self.assertEqual(job["stage"], "complete")
+            self.assertEqual(job["report"], "No local box score for Stephen Curry on 2026-01-04.")
+
+            invalid_date = self.submit_question("How did Stephen Curry play on 2026-02-30?")
+            job = self.wait_for_stage(invalid_date, {"complete", "failed"})
+            self.assertEqual(job["stage"], "complete")
+            self.assertIn("That date is invalid", job["report"])
             connect.assert_not_called()
 
     def test_ask_without_key_returns_verified_evidence(self):
@@ -260,7 +265,9 @@ class PostgameWebTests(unittest.TestCase):
                     connect.return_value.getresponse.side_effect = body
                 else:
                     response.read.return_value = body
-                report = ask_nba.format_answer("How did Stephen Curry play in his last game?", evidence)
+                report = ask_nba.format_answer(
+                    "How did Stephen Curry play in his last game?", {"search": {"box_score": evidence}},
+                )
                 self.assertIn(message, report)
                 self.assertIn("31 points", report)
                 self.assertIn("game 22500492, chunk 10441637907f0202.", report)
@@ -268,3 +275,20 @@ class PostgameWebTests(unittest.TestCase):
                 self.assertNotIn("test-secret", report)
                 if config:
                     connect.assert_not_called()
+
+
+    def test_open_monthly_question_completes_and_reloads_with_verified_fallback(self):
+        self.release.set()
+        with patch.dict(os.environ, clear=True):
+            location = self.submit_question("For Dec. 2025, what did Steph put up per game?")
+            job = self.wait_for_stage(location, {"complete", "failed"})
+            self.assertEqual(job["stage"], "complete")
+            self.assertIn("Games logged: 9", job["report"])
+            self.assertIn("30.11 points, 4.44 rebounds, 4.78 assists", job["report"])
+            self.assertIn("game 22501221, chunk bf480f9909794b05", job["report"])
+            self.assertIn("game 22500462, chunk 84e88fff485411dd", job["report"])
+            self.assertIn("until the site configures OpenRouter", job["report"])
+            code, _, page = self.request("GET", location)
+            self.assertEqual(code, 200)
+            self.assertIn(job["job_id"], page)
+            self.assertEqual(self.status(location), job)

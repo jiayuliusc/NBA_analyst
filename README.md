@@ -9,11 +9,14 @@ Each report cites its game and evidence chunk. For example, Curry logged 31
 points, 2 rebounds and 5 assists against the Jazz on January 3, 2026. January 4
 returns a clear message that the snapshot has no box score for him that day.
 
-**Ask NBA** accepts English questions about one player in one game, such as
-“How did Stephen Curry play in his last game?” or “How many points did LeBron
-James score on 2026-01-04?” It sends the question and exact box score to
-OpenRouter and includes the verified evidence and source in the result. When
-OpenRouter is unavailable, the result still includes the verified box score.
+**Ask NBA** accepts open-ended questions such as “What did Curry average in
+December 2025?” and “Who led the Lakers in scoring on 2026-01-04?” It uses the
+existing evidence search and can calculate games played, per-game averages, and
+highs for points, rebounds, and assists from every logged game in a player's
+requested date range. Results cite the game and chunk IDs. The free OpenRouter
+model can write an answer from the evidence, and the site displays the verified
+facts when the model is unavailable. Some questions, such as why a coach made a
+substitution, require evidence outside the game snapshot.
 
 The demo uses the CSV files in `data/` and a local SQLite job store. Visitors
 need no account or API key, and the app runs without Ollama or PostgreSQL.

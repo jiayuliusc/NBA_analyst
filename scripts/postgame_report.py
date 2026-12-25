@@ -131,6 +131,8 @@ def run_report(
     pause_after_evidence: bool = False,
     on_evidence_committed: Callable[[], None] | None = None,
     format_report: Callable[[dict], str] = format_box_score,
+    resolve_query: Callable[[str, str], str] | None = None,
+    retrieve: Callable[[str], dict] | None = None,
 ) -> str:
     with closing(sqlite3.connect(database)) as db:
         db.execute("PRAGMA synchronous = FULL")
@@ -152,7 +154,7 @@ def run_report(
 
         # A non-NULL payload marks the stage complete in the same write.
         if resolved_query is None:
-            resolved_query = resolve_game_query(player, requested_date)
+            resolved_query = (resolve_query or resolve_game_query)(player, requested_date)
             with db:
                 db.execute(
                     "UPDATE postgame_jobs SET resolved_query = ? WHERE job_id = ?",
@@ -160,7 +162,7 @@ def run_report(
                 )
 
         if evidence_json is None:
-            evidence_json = json.dumps(retrieve_box_score(resolved_query), ensure_ascii=False)
+            evidence_json = json.dumps((retrieve or retrieve_box_score)(resolved_query), ensure_ascii=False)
             with db:
                 db.execute(
                     "UPDATE postgame_jobs SET evidence_json = ? WHERE job_id = ?",

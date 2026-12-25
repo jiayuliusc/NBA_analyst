@@ -76,12 +76,12 @@ FORM = f"""<p>NBA game data through January 4, 2026.</p>
 <section aria-labelledby="ask-heading">
 <h2 id="ask-heading">Ask NBA</h2>
 <form action="/ask" method="post">
-  <label for="question">Ask about one player in one game</label>
+  <label for="question">Ask a question about NBA games or stats</label>
   <input id="question" name="question" aria-describedby="ask-examples"
     value="How did Stephen Curry play in his last game?"
     maxlength="{ask_nba.MAX_QUESTION_CHARS}" required>
-  <p id="ask-examples">Try “How many points did LeBron James score on 2026-01-04?”
-    or “How did Stephen Curry play on 2026-01-04?” to check a specific date.</p>
+  <p id="ask-examples">Try “What did Curry average in December 2025?”
+    or “Who led the Lakers in scoring on 2026-01-04?” Answers use the local game snapshot.</p>
   <button type="submit">Ask NBA</button>
 </form>
 </section>"""
@@ -96,8 +96,8 @@ JOB_PAGE = """<a href="/">New report</a>
   const connection = document.querySelector("#connection");
   const report = document.querySelector("#report");
   const labels = {
-    parsing: "Resolving player and game",
-    retrieving: "Retrieving box score",
+    parsing: "Resolving request",
+    retrieving: "Gathering evidence",
     writing: "Evidence saved. Preparing report",
     complete: "Report complete"
   };
@@ -185,14 +185,18 @@ class ReportJobs:
         return job_id
 
     def run(self, job_id: str, player: str, requested_date: str, question: str | None) -> None:
-        formatter = postgame_report.format_box_score
+        report_options = {}
         if question is not None:
-            formatter = partial(ask_nba.format_answer, question)
+            report_options = {
+                "resolve_query": ask_nba.plan_question,
+                "retrieve": partial(ask_nba.collect_evidence, question),
+                "format_report": partial(ask_nba.format_answer, question),
+            }
         try:
             postgame_report.run_report(
                 self.database, job_id, player, requested_date,
                 on_evidence_committed=self.on_evidence_committed,
-                format_report=formatter,
+                **report_options,
             )
         except (ValueError, postgame_report.RetrievalTimeoutExhausted) as error:
             self.save_failure(job_id, str(error))
@@ -296,7 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             if is_ask:
                 question, = fields.get("question", [""])
                 question = question.strip()
-                player, requested_date = ask_nba.parse_question(question)
+                ask_nba.validate_question(question)
+                player, requested_date = question, ""
             else:
                 player, = fields.get("player", [""])
                 requested_date, = fields.get("date", [""])

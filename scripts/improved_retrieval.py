@@ -9,7 +9,7 @@ from typing import Iterable
 
 import numpy as np
 import pandas as pd
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from .query_understanding import QueryIntent, understand_query
@@ -41,6 +41,7 @@ class RetrievalConfig:
     keyword: bool = True
     rerank: bool = True
     candidate_limit: int = 80
+    scoped_local_tfidf: bool = False
 
 
 @dataclass
@@ -148,6 +149,28 @@ def _keyword_scores(query: str, candidate_idx: Iterable[int]) -> dict[int, float
     return {row_idx: float(score) for row_idx, score in zip(idx, sims)}
 
 
+def _lexical_shortlist(query: str, pool: pd.DataFrame) -> pd.DataFrame:
+    limit = 800
+    if len(pool) <= limit:
+        return pool
+    terms = sorted(set(re.findall(r"\b\w{2,}\b", query.lower())) - ENGLISH_STOP_WORDS)
+    scores = np.zeros(len(pool))
+    for term in terms:
+        matches = pool["text"].str.contains(rf"\b{re.escape(term)}\b", case=False, na=False)
+        count = int(matches.sum())
+        if count:
+            scores += matches.to_numpy(dtype=bool) * math.log1p(len(pool) / count)
+    indices = np.argsort(-scores, kind="stable")[:limit]
+    return pool.iloc[indices[scores[indices] > 0]]
+
+
+def _scoped_keyword_scores(query: str, pool: pd.DataFrame) -> dict[int, float]:
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
+    matrix = vectorizer.fit_transform(pool["text"].fillna(""))
+    sims = cosine_similarity(vectorizer.transform([query]), matrix).ravel()
+    return dict(zip(pool.index, sims))
+
+
 def _heuristic_dense_scores(query: str, candidate_idx: Iterable[int]) -> dict[int, float]:
     return _keyword_scores(query, candidate_idx)
 
@@ -205,13 +228,22 @@ def retrieve_evidence(
         if intent.season:
             mask &= df["season"].eq(intent.season)
         pool = df[mask]
+    elif config.scoped_local_tfidf and intent.date and not intent.recent:
+        pool = df[_metadata_mask(df, intent)]
     else:
         pool = _soft_metadata_pool(df, intent) if config.metadata else df
+    if config.scoped_local_tfidf:
+        pool = _lexical_shortlist(query, pool)
     candidate_idx = list(pool.index)
     if not candidate_idx:
         return []
     if config.keyword or config.dense:
-        shared_scores = _keyword_scores(query, candidate_idx)
+        if config.scoped_local_tfidf:
+            shared_scores = _scoped_keyword_scores(query, pool)
+        elif not exact_player_game or len(candidate_idx) > 1:
+            shared_scores = _keyword_scores(query, candidate_idx)
+        else:
+            shared_scores = _scoped_keyword_scores(query, pool)
     else:
         shared_scores = {}
     keyword_scores = shared_scores if config.keyword else {}
