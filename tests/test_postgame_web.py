@@ -192,6 +192,7 @@ class PostgameWebTests(unittest.TestCase):
             self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "Bearer test-secret")
             payload = json.loads(request.call_args.kwargs["body"])
             self.assertEqual(payload["model"], "liquid/lfm-3-1.7b:free")
+            self.assertEqual(payload["reasoning"], {"exclude": True})
             self.assertEqual(
                 payload["provider"]["max_price"], {"prompt": 0, "completion": 0, "request": 0},
             )

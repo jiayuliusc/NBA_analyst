@@ -55,12 +55,12 @@ def generate_answer(question: str, evidence: str) -> str:
     if not FREE_MODEL.fullmatch(model):
         raise AnswerUnavailable("AI answers are unavailable because no free model is configured.")
 
-    payload = json.dumps({
+    payload = {
         "model": model,
         "provider": {"max_price": {"prompt": 0, "completion": 0, "request": 0}},
         "stream": False,
         "temperature": 0,
-        "max_tokens": 200,
+        "max_tokens": 768,
         "messages": [
             {
                 "role": "system",
@@ -76,11 +76,14 @@ def generate_answer(question: str, evidence: str) -> str:
                 "content": f"Question: {question}\n\nVerified box score: {evidence}",
             },
         ],
-    }).encode()
+    }
+    if model == DEFAULT_MODEL:
+        payload["reasoning"] = {"exclude": True}
+
     try:
         with closing(HTTPSConnection("openrouter.ai", timeout=REQUEST_TIMEOUT)) as connection:
             connection.request(
-                "POST", "/api/v1/chat/completions", body=payload,
+                "POST", "/api/v1/chat/completions", body=json.dumps(payload).encode(),
                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
             )
             with connection.getresponse() as response:
