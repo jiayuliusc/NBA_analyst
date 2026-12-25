@@ -1,5 +1,4 @@
 from scripts.rag_with_FT import generate_answer
-import sys
 
 def start_chat():
     print("\nDeepSeek NBA Analyst (RAG Powered)")
@@ -12,7 +11,7 @@ def start_chat():
                 print("Goodbye!")
                 break
             
-            print("\033[3mThinking via DeepSeek...\033[0m") 
+            print("\033[3mThinking...\033[0m")
             response = generate_answer(user_input)
             
             print(f"\n\033[94mBot:\033[0m {response}\n") 
