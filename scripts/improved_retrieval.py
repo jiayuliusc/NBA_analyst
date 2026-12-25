@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Iterable
 
 import numpy as np
-import ollama
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -185,15 +184,32 @@ def retrieve_evidence(
 ) -> list[EvidenceResult]:
     config = config or RetrievalConfig()
     intent = understand_query(query)
-    if use_db and psycopg2 is not None:
+    exact_player_game = config.metadata and intent.is_player_game_lookup
+    if use_db and not exact_player_game and psycopg2 is not None:
         try:
             return _retrieve_from_db(query, intent, k, config)
         except Exception:
             pass
 
     df = load_chunks()
-    pool = _soft_metadata_pool(df, intent) if config.metadata else df
+    if exact_player_game:
+        # Check the local box scores so an empty result is grounded in the same
+        # snapshot that supplied the player's latest date.
+        mask = (
+            df["chunk_type"].eq("player-game")
+            & df["player"].eq(intent.players[0])
+            & df["date"].eq(intent.date)
+        )
+        for team in intent.teams:
+            mask &= df["team"].eq(team) | df["opponent"].eq(team)
+        if intent.season:
+            mask &= df["season"].eq(intent.season)
+        pool = df[mask]
+    else:
+        pool = _soft_metadata_pool(df, intent) if config.metadata else df
     candidate_idx = list(pool.index)
+    if not candidate_idx:
+        return []
     if config.keyword or config.dense:
         shared_scores = _keyword_scores(query, candidate_idx)
     else:
@@ -282,6 +298,8 @@ def _rerank_boost(row: pd.Series, intent: QueryIntent, query: str) -> float:
 def _retrieve_from_db(query: str, intent: QueryIntent, k: int, config: RetrievalConfig) -> list[EvidenceResult]:
     query_vector = None
     if config.dense:
+        import ollama
+
         query_vector = ollama.embeddings(model="nomic-embed-text", prompt=query)["embedding"]
 
     where_parts = []
