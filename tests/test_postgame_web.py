@@ -1,7 +1,9 @@
 import json
+import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from html import unescape
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Event, Thread
@@ -9,7 +11,7 @@ from time import monotonic, sleep
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from scripts import postgame_report
+from scripts import ask_nba, postgame_report
 from scripts.postgame_web import PostgameServer, ReportJobs
 
 
@@ -17,6 +19,7 @@ class PostgameWebTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         executor = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        ask_executor = self.enterContext(ThreadPoolExecutor(max_workers=1))
         self.release = Event()
         self.evidence_committed = Event()
 
@@ -27,6 +30,7 @@ class PostgameWebTests(unittest.TestCase):
 
         self.jobs = ReportJobs(
             Path(directory) / "postgame.sqlite", executor, on_evidence_committed=hold_report,
+            ask_executor=ask_executor,
         )
         server = self.enterContext(PostgameServer(("127.0.0.1", 0), self.jobs))
         self.port = server.server_port
@@ -124,3 +128,142 @@ class PostgameWebTests(unittest.TestCase):
             })
             self.assertEqual(self.status(location), job)
             run.assert_called_once()
+
+
+    def submit_question(self, question):
+        code, headers, _ = self.request("POST", "/ask", {"question": question})
+        self.assertEqual(code, 303)
+        return headers["Location"]
+
+    def test_ask_answers_with_exact_evidence_and_keeps_box_score_available(self):
+        self.release.set()
+        question = "How many points did LeBron James score on 2026-01-04?"
+        answer = "LeBron James scored 26 points on January 4, 2026."
+        provider_entered = Event()
+        provider_release = Event()
+        self.addCleanup(provider_release.set)
+
+        def read_answer(_):
+            provider_entered.set()
+            if not provider_release.wait(timeout=10):
+                raise TimeoutError
+            return json.dumps({"choices": [{
+                "finish_reason": "stop", "message": {"content": answer},
+            }]}).encode()
+
+        with (
+            patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-secret"}, clear=True),
+            patch.object(ask_nba, "HTTPSConnection") as connect,
+        ):
+            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.side_effect = read_answer
+            home_status, _, page = self.request("GET", "/")
+            self.assertEqual(home_status, 200)
+            self.assertIn("Ask NBA", page)
+            self.assertIn("Box Score", page)
+
+            location = self.submit_question(question)
+            self.assertTrue(provider_entered.wait(timeout=5))
+            try:
+                self.assertEqual(self.status(location)["stage"], "writing")
+                code, _, busy = self.request("POST", "/ask", {"question": question})
+                self.assertEqual(code, 503)
+                self.assertIn("Ask NBA is busy", busy)
+                code, headers, _ = self.request(
+                    "POST", "/jobs", {"player": "Stephen Curry", "date": "latest"},
+                )
+                self.assertEqual(code, 303)
+                box = self.wait_for_stage(headers["Location"], {"complete", "failed"})
+                self.assertEqual(box["stage"], "complete")
+                self.assertIn("game 22500492, chunk 10441637907f0202.", box["report"])
+            finally:
+                provider_release.set()
+
+            job = self.wait_for_stage(location, {"complete", "failed"})
+            self.assertEqual(job["stage"], "complete")
+            self.assertIn(answer, job["report"])
+            self.assertIn("26 points", job["report"].split("Postgame report")[1])
+            self.assertIn("game 22500501, chunk d0a9292ddead3ffc.", job["report"])
+            self.assertNotIn("test-secret", job["report"])
+            connect.assert_called_once_with("openrouter.ai", timeout=ask_nba.REQUEST_TIMEOUT)
+            request = connect.return_value.request
+            self.assertEqual(request.call_args.args, ("POST", "/api/v1/chat/completions"))
+            self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "Bearer test-secret")
+            payload = json.loads(request.call_args.kwargs["body"])
+            self.assertEqual(payload["model"], "liquid/lfm-3-1.7b:free")
+            self.assertEqual(
+                payload["provider"]["max_price"], {"prompt": 0, "completion": 0, "request": 0},
+            )
+            self.assertIn(question, payload["messages"][1]["content"])
+            self.assertIn("game 22500501", payload["messages"][1]["content"])
+            self.assertNotIn("test-secret", json.dumps(payload))
+
+    def test_ask_skips_provider_for_invalid_questions_and_missing_evidence(self):
+        self.release.set()
+        with (
+            patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-secret"}, clear=True),
+            patch.object(ask_nba, "HTTPSConnection") as connect,
+        ):
+            for question in (
+                "How did Stephen Curry play?",
+                "How did Stephen Curry play on 2026-02-30?",
+                "How did Stephen Curry play in his last game and what are his season averages?",
+            ):
+                with self.subTest(question=question):
+                    code, headers, page = self.request("POST", "/ask", {"question": question})
+                    self.assertEqual(code, 400)
+                    self.assertIsNone(headers["Location"])
+                    self.assertIn(ask_nba.QUESTION_HELP, unescape(page))
+
+            location = self.submit_question("How did Stephen Curry play on 2026-01-04?")
+            job = self.wait_for_stage(location, {"complete", "failed"})
+            self.assertEqual(job["stage"], "failed")
+            self.assertEqual(job["error"], "No local box score for Stephen Curry on 2026-01-04.")
+            connect.assert_not_called()
+
+    def test_ask_without_key_returns_verified_evidence(self):
+        self.release.set()
+        with patch.dict(os.environ, clear=True), patch.object(ask_nba, "HTTPSConnection") as connect:
+            location = self.submit_question("How did Stephen Curry play in his last game?")
+            job = self.wait_for_stage(location, {"complete", "failed"})
+            self.assertEqual(job["stage"], "complete")
+            self.assertIn("until the site configures OpenRouter", job["report"])
+            self.assertIn("31 points, 2 rebounds, 5 assists", job["report"])
+            self.assertIn("game 22500492, chunk 10441637907f0202.", job["report"])
+            connect.assert_not_called()
+
+    def test_provider_failures_keep_verified_evidence(self):
+        evidence = {
+            "player": "Stephen Curry", "date": "2026-01-03", "text": "31 points",
+            "source_type": "box_score", "game_id": "22500492", "chunk_id": "10441637907f0202",
+        }
+        cases = [
+            ({"OPENROUTER_MODEL": "openai/gpt-5"}, None, None, "no free model is configured"),
+            ({}, None, TimeoutError("private details"), "timed out"),
+            ({}, 429, b"private details", "rate limited"),
+            ({}, 200, b"private details", "unusable answer"),
+            ({}, 200, b'{"choices":[]}', "unusable answer"),
+            ({}, 200, b'{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}',
+             "unusable answer"),
+        ]
+        for config, status, body, message in cases:
+            with (
+                self.subTest(message=message, body=body),
+                patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-secret", **config}, clear=True),
+                patch.object(ask_nba, "HTTPSConnection") as connect,
+            ):
+                response = connect.return_value.getresponse.return_value.__enter__.return_value
+                response.status = status
+                if isinstance(body, Exception):
+                    connect.return_value.getresponse.side_effect = body
+                else:
+                    response.read.return_value = body
+                report = ask_nba.format_answer("How did Stephen Curry play in his last game?", evidence)
+                self.assertIn(message, report)
+                self.assertIn("31 points", report)
+                self.assertIn("game 22500492, chunk 10441637907f0202.", report)
+                self.assertNotIn("private details", report)
+                self.assertNotIn("test-secret", report)
+                if config:
+                    connect.assert_not_called()

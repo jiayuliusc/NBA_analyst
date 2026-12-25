@@ -9,6 +9,12 @@ Each report cites its game and evidence chunk. For example, Curry logged 31
 points, 2 rebounds and 5 assists against the Jazz on January 3, 2026. January 4
 returns a clear message that the snapshot has no box score for him that day.
 
+**Ask NBA** accepts English questions about one player in one game, such as
+“How did Stephen Curry play in his last game?” or “How many points did LeBron
+James score on 2026-01-04?” It sends the question and exact box score to
+OpenRouter and includes the verified evidence and source in the result. When
+OpenRouter is unavailable, the result still includes the verified box score.
+
 The demo uses the CSV files in `data/` and a local SQLite job store. Visitors
 need no account or API key, and the app runs without Ollama or PostgreSQL.
 
@@ -32,6 +38,11 @@ Create a Render Blueprint from the `demo/public-postgame` branch with
 the Render-assigned port. Render provides an HTTPS URL after deployment. Free
 instances can take time to wake from idle and their filesystem is ephemeral.
 If a restart clears a saved report URL, open **New report** to rerun it.
+
+For Ask NBA answers, set the server's OPENROUTER_API_KEY in the Render
+service's **Environment** settings using a key from <https://openrouter.ai/keys>.
+The default model is liquid/lfm-3-1.7b:free. To select a different free model
+listed on OpenRouter, set OPENROUTER_MODEL to its explicit :free model ID.
 
 ## Retrieval Redesign
 

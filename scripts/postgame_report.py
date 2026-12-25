@@ -113,6 +113,15 @@ def create_job(db: sqlite3.Connection, job_id: str, player: str, requested_date:
     )
 
 
+def format_box_score(evidence: dict) -> str:
+    return (
+        f"# Postgame report — {evidence['player']} ({evidence['date']})\n\n"
+        f"{evidence['text']}\n\n"
+        f"Source: {evidence['source_type']}, game {evidence['game_id']}, "
+        f"chunk {evidence['chunk_id']}."
+    )
+
+
 def run_report(
     database: Path,
     job_id: str,
@@ -121,6 +130,7 @@ def run_report(
     *,
     pause_after_evidence: bool = False,
     on_evidence_committed: Callable[[], None] | None = None,
+    format_report: Callable[[dict], str] = format_box_score,
 ) -> str:
     with closing(sqlite3.connect(database)) as db:
         db.execute("PRAGMA synchronous = FULL")
@@ -164,13 +174,7 @@ def run_report(
         else:
             LOGGER.info("Reusing committed evidence")
 
-        evidence = json.loads(evidence_json)
-        report = (
-            f"# Postgame report — {evidence['player']} ({evidence['date']})\n\n"
-            f"{evidence['text']}\n\n"
-            f"Source: {evidence['source_type']}, game {evidence['game_id']}, "
-            f"chunk {evidence['chunk_id']}."
-        )
+        report = format_report(json.loads(evidence_json))
         with db:
             db.execute(
                 "UPDATE postgame_jobs SET report = ? WHERE job_id = ?", (report, job_id)

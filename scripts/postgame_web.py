@@ -9,6 +9,8 @@ import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from functools import partial
+from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,7 +18,7 @@ from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from . import postgame_report
+from . import ask_nba, postgame_report
 
 
 LOGGER = logging.getLogger(__name__)
@@ -41,6 +43,10 @@ PAGE = """<!doctype html>
   main { max-width: 42rem; margin: 3rem auto; padding: 1.5rem; background: white;
          border: 1px solid #dfe3eb; border-radius: .75rem; }
   h1 { margin: 0 0 1.25rem; }
+  section + section { border-top: 1px solid #dfe3eb; margin-top: 1.75rem; padding-top: 1rem; }
+  h2 { margin: 0 0 .5rem; }
+  #question { box-sizing: border-box; width: 100%; }
+  [role=alert] { color: #962617; }
   label, input, button { display: block; }
   input, button { font: inherit; padding: .55rem .7rem; margin: .25rem 0 1rem;
                   border: 1px solid #767d8a; border-radius: .35rem; }
@@ -55,15 +61,30 @@ __BODY__
 </main></body></html>
 """
 
-FORM = """<p>Look up a player's box score in the dataset snapshot through January 4, 2026.
-  Choose <strong>latest</strong> for that player's latest game in the snapshot.</p>
+FORM = f"""<p>NBA game data through January 4, 2026.</p>
+<section aria-labelledby="box-score-heading">
+<h2 id="box-score-heading">Box Score</h2>
+<p>Choose <strong>latest</strong> for that player's latest game in the snapshot.</p>
 <form action="/jobs" method="post">
   <label for="player">Player full name</label>
   <input id="player" name="player" value="Stephen Curry" maxlength="120" required>
   <label for="date">Game date (YYYY-MM-DD or latest)</label>
   <input id="date" name="date" value="latest" maxlength="10" required>
   <button type="submit">Generate report</button>
-</form>"""
+</form>
+</section>
+<section aria-labelledby="ask-heading">
+<h2 id="ask-heading">Ask NBA</h2>
+<form action="/ask" method="post">
+  <label for="question">Ask about one player in one game</label>
+  <input id="question" name="question" aria-describedby="ask-examples"
+    value="How did Stephen Curry play in his last game?"
+    maxlength="{ask_nba.MAX_QUESTION_CHARS}" required>
+  <p id="ask-examples">Try “How many points did LeBron James score on 2026-01-04?”
+    or “How did Stephen Curry play on 2026-01-04?” to check a specific date.</p>
+  <button type="submit">Ask NBA</button>
+</form>
+</section>"""
 
 JOB_PAGE = """<a href="/">New report</a>
 <p>Job ID <code id="job-id">__JOB_ID__</code></p>
@@ -119,6 +140,10 @@ JOB_PAGE = """<a href="/">New report</a>
 </script>"""
 
 
+class AskBusy(RuntimeError):
+    """The Ask NBA worker is currently handling another job."""
+
+
 class ReportJobs:
     def __init__(
         self,
@@ -126,9 +151,12 @@ class ReportJobs:
         executor: ThreadPoolExecutor,
         *,
         on_evidence_committed: Callable[[], None] | None = None,
+        ask_executor: ThreadPoolExecutor | None = None,
     ) -> None:
         self.database = database.resolve()
         self.executor = executor
+        self.ask_executor = ask_executor
+        self.ask_active = False
         self.on_evidence_committed = on_evidence_committed
         self.active: set[str] = set()
         self.lock = Lock()
@@ -136,24 +164,35 @@ class ReportJobs:
             db.execute(postgame_report.CREATE_JOBS)
             db.execute(CREATE_FAILURES)
 
-    def create(self, player: str, requested_date: str) -> str:
+    def create(self, player: str, requested_date: str, *, question: str | None = None) -> str:
         job_id = uuid4().hex
+        executor = self.ask_executor if question is not None else self.executor
+        if executor is None:
+            raise RuntimeError("Ask NBA worker is unavailable.")
         with self.lock:
+            if question is not None and self.ask_active:
+                raise AskBusy
             with closing(sqlite3.connect(self.database)) as db, db:
                 postgame_report.create_job(db, job_id, player, requested_date)
             self.active.add(job_id)
             try:
-                self.executor.submit(self.run, job_id, player, requested_date)
+                executor.submit(self.run, job_id, player, requested_date, question)
             except RuntimeError:
                 self.active.remove(job_id)
                 raise
+            if question is not None:
+                self.ask_active = True
         return job_id
 
-    def run(self, job_id: str, player: str, requested_date: str) -> None:
+    def run(self, job_id: str, player: str, requested_date: str, question: str | None) -> None:
+        formatter = postgame_report.format_box_score
+        if question is not None:
+            formatter = partial(ask_nba.format_answer, question)
         try:
             postgame_report.run_report(
                 self.database, job_id, player, requested_date,
                 on_evidence_committed=self.on_evidence_committed,
+                format_report=formatter,
             )
         except (ValueError, postgame_report.RetrievalTimeoutExhausted) as error:
             self.save_failure(job_id, str(error))
@@ -163,6 +202,8 @@ class ReportJobs:
         finally:
             with self.lock:
                 self.active.remove(job_id)
+                if question is not None:
+                    self.ask_active = False
 
     def save_failure(self, job_id: str, message: str) -> None:
         try:
@@ -234,35 +275,49 @@ class Handler(BaseHTTPRequestHandler):
         self.send_text(HTTPStatus.OK, json.dumps(job), "application/json")
 
     def do_POST(self) -> None:
-        if urlsplit(self.path).path != "/jobs":
+        path = urlsplit(self.path).path
+        if path not in {"/jobs", "/ask"}:
             self.send_text(HTTPStatus.NOT_FOUND, "Page not found.")
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             self.send_text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Submit the report form.")
             return
 
+        is_ask = path == "/ask"
+        question = None
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= MAX_FORM_BYTES:
                 raise ValueError("Invalid report form size.")
             fields = parse_qs(
                 self.rfile.read(size).decode("ascii"), keep_blank_values=True,
-                max_num_fields=2, errors="strict",
+                max_num_fields=1 if is_ask else 2, errors="strict",
             )
-            player, = fields.get("player", [""])
-            requested_date, = fields.get("date", [""])
-            player, requested_date = player.strip(), requested_date.strip()
-            if not 1 <= len(player) <= 120 or not player.isprintable():
-                raise ValueError("Enter the player's full name.")
-            postgame_report.validate_game_date(requested_date)
+            if is_ask:
+                question, = fields.get("question", [""])
+                question = question.strip()
+                player, requested_date = ask_nba.parse_question(question)
+            else:
+                player, = fields.get("player", [""])
+                requested_date, = fields.get("date", [""])
+                player, requested_date = player.strip(), requested_date.strip()
+                if not 1 <= len(player) <= 120 or not player.isprintable():
+                    raise ValueError("Enter the player's full name.")
+                postgame_report.validate_game_date(requested_date)
         except ValueError:
-            self.send_text(
-                HTTPStatus.BAD_REQUEST,
-                "Enter the player's full name and a date in YYYY-MM-DD format or latest.",
-            )
+            if is_ask:
+                self.send_form_error(HTTPStatus.BAD_REQUEST, ask_nba.QUESTION_HELP)
+            else:
+                self.send_text(
+                    HTTPStatus.BAD_REQUEST,
+                    "Enter the player's full name and a date in YYYY-MM-DD format or latest.",
+                )
             return
         try:
-            job_id = self.server.jobs.create(player, requested_date)
+            job_id = self.server.jobs.create(player, requested_date, question=question)
+        except AskBusy:
+            self.send_form_error(HTTPStatus.SERVICE_UNAVAILABLE, "Ask NBA is busy. Try again shortly.")
+            return
         except (sqlite3.Error, RuntimeError):
             LOGGER.exception("Could not create postgame job")
             self.send_text(HTTPStatus.SERVICE_UNAVAILABLE, "Could not start a report job.")
@@ -273,6 +328,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def send_form_error(self, status: HTTPStatus, message: str) -> None:
+        self.send_page(status, f'<p role="alert">{escape(message)}</p>{FORM}')
 
     def send_page(self, status: HTTPStatus, body: str) -> None:
         self.send_text(status, PAGE.replace("__BODY__", body), "text/html")
@@ -300,8 +358,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8001)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        jobs = ReportJobs(args.db, executor)
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        ThreadPoolExecutor(max_workers=1) as ask_executor,
+    ):
+        jobs = ReportJobs(args.db, executor, ask_executor=ask_executor)
         with PostgameServer((args.host, args.port), jobs) as server:
             print(f"NBA postgame report at http://{args.host}:{server.server_port}", flush=True)
             try:
