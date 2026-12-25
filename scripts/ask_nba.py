@@ -66,7 +66,8 @@ def generate_answer(question: str, evidence: str) -> str:
                 "role": "system",
                 "content": (
                     "Answer the NBA question in one or two short sentences using only the "
-                    "provided verified box score. Use the exact figures and game facts from "
+                    "provided verified box score. The site already resolved the game, "
+                    "including for latest-game questions. Use the exact figures and game facts from "
                     "that evidence. If the evidence does not answer the question, say so. "
                     "Return plain text. The site supplies the citation separately."
                 ),
@@ -78,7 +79,7 @@ def generate_answer(question: str, evidence: str) -> str:
         ],
     }
     if model == DEFAULT_MODEL:
-        payload["reasoning"] = {"exclude": True}
+        payload["reasoning"] = {"max_tokens": 192, "exclude": True}
 
     try:
         with closing(HTTPSConnection("openrouter.ai", timeout=REQUEST_TIMEOUT)) as connection:
@@ -102,6 +103,8 @@ def generate_answer(question: str, evidence: str) -> str:
             raise ValueError
         choice = json.loads(body)["choices"][0]
         answer = choice["message"]["content"]
+        if choice["finish_reason"] == "length":
+            raise AnswerUnavailable("The free AI model did not finish its answer. Try again later.")
         if choice["finish_reason"] != "stop" or not isinstance(answer, str):
             raise ValueError
         answer = " ".join(answer.split())

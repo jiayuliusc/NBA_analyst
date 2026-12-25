@@ -192,7 +192,7 @@ class PostgameWebTests(unittest.TestCase):
             self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "Bearer test-secret")
             payload = json.loads(request.call_args.kwargs["body"])
             self.assertEqual(payload["model"], "liquid/lfm-3-1.7b:free")
-            self.assertEqual(payload["reasoning"], {"exclude": True})
+            self.assertEqual(payload["reasoning"], {"max_tokens": 192, "exclude": True})
             self.assertEqual(
                 payload["provider"]["max_price"], {"prompt": 0, "completion": 0, "request": 0},
             )
@@ -246,7 +246,7 @@ class PostgameWebTests(unittest.TestCase):
             ({}, 200, b"private details", "unusable answer"),
             ({}, 200, b'{"choices":[]}', "unusable answer"),
             ({}, 200, b'{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}',
-             "unusable answer"),
+             "did not finish its answer"),
         ]
         for config, status, body, message in cases:
             with (
