@@ -1,5 +1,38 @@
 # NBA RAG Project
 
+## Postgame Web Demo
+
+Generate a source-cited box score from the repository's NBA data snapshot
+through January 4, 2026. The form starts with Stephen Curry and `latest`. Enter
+another player's full name or a date in YYYY-MM-DD to query a different game.
+Each report cites its game and evidence chunk. For example, Curry logged 31
+points, 2 rebounds and 5 assists against the Jazz on January 3, 2026. January 4
+returns a clear message that the snapshot has no box score for him that day.
+
+The demo uses the CSV files in `data/` and a local SQLite job store. Visitors
+need no account or API key, and the app runs without Ollama or PostgreSQL.
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-postgame.txt
+python -m scripts.postgame_web --db /tmp/nba-postgame.sqlite
+```
+
+Open <http://127.0.0.1:8001>. The report URL can be reloaded while the job runs
+or after it finishes. To run the test suite, use
+`python -m unittest discover -s tests -v`. To verify an in-progress reload in
+Chrome, install Playwright with `python -m pip install playwright` and run
+`python -m scripts.demo_postgame_browser` with Google Chrome installed.
+
+### Free HTTPS hosting
+
+Create a Render Blueprint from the `demo/public-postgame` branch with
+[`render.yaml`](render.yaml). It defines one free Python web service and binds to
+the Render-assigned port. Render provides an HTTPS URL after deployment. Free
+instances can take time to wake from idle and their filesystem is ephemeral.
+If a restart clears a saved report URL, open **New report** to rerun it.
+
 ## Retrieval Redesign
 
 The original baseline stores player game logs in one flat pgvector table and retrieves with naive top-k vector search. That fails for many NBA questions because the search space mixes player rows, team questions, season-average questions, recent-game questions, and matchup questions without enough metadata control.
