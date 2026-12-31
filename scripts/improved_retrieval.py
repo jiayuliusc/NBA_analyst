@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
@@ -174,15 +174,27 @@ def retrieve_evidence(
     k: int = 10,
     config: RetrievalConfig | None = None,
     use_db: bool = False,
+    *,
+    trace: dict | None = None,
 ) -> list[EvidenceResult]:
     config = config or RetrievalConfig()
     intent = understand_query(query)
     exact_player_game = config.metadata and intent.is_player_game_lookup
+    backend = "exact_lookup" if exact_player_game else "tfidf"
+    if trace is not None:
+        trace["backend"] = backend
     if use_db and not exact_player_game and psycopg2 is not None:
         try:
-            return _retrieve_from_db(query, intent, k, config)
-        except Exception:
-            pass
+            results = _retrieve_from_db(query, intent, k, config)
+        except Exception as exc:
+            if trace is not None:
+                trace["fallback"] = type(exc).__name__
+        else:
+            if trace is not None:
+                trace["backend"] = "pgvector"
+            return results
+    elif use_db and not exact_player_game and trace is not None:
+        trace["fallback"] = "psycopg2 unavailable"
 
     df = load_chunks()
     if exact_player_game:
@@ -249,22 +261,7 @@ def retrieve_evidence(
     results: list[EvidenceResult] = []
     for score, idx, debug in scored[:k]:
         row = df.loc[idx]
-        results.append(
-            EvidenceResult(
-                chunk_id=str(row["chunk_id"]),
-                chunk_type=str(row["chunk_type"]),
-                text=str(row["text"]),
-                score=float(score),
-                player=_clean(row.get("player")),
-                team=_clean(row.get("team")),
-                opponent=_clean(row.get("opponent")),
-                date=_clean(row.get("date")),
-                season=_clean(row.get("season")),
-                game_id=_clean(row.get("game_id")),
-                source_type=_clean(row.get("source_type")),
-                debug=debug,
-            )
-        )
+        results.append(replace(_scored_evidence(row, score), debug=debug))
     return results
 
 
@@ -288,6 +285,27 @@ def _rerank_boost(row: pd.Series, intent: QueryIntent, query: str) -> float:
     return boost
 
 
+def database_filters(intent: QueryIntent) -> tuple[list[str], list[object]]:
+    where_parts = []
+    params: list[object] = []
+    if intent.players:
+        where_parts.append("(player = ANY(%s) OR text ILIKE ANY(%s))")
+        params.extend([intent.players, [f"%{p}%" for p in intent.players]])
+    if intent.teams:
+        where_parts.append("(team = ANY(%s) OR opponent = ANY(%s) OR text ILIKE ANY(%s))")
+        params.extend([intent.teams, intent.teams, [f"%{t}%" for t in intent.teams]])
+    if intent.date:
+        where_parts.append("date = %s")
+        params.append(intent.date)
+    if intent.season:
+        where_parts.append("season = %s")
+        params.append(intent.season)
+    if intent.chunk_types:
+        where_parts.append("chunk_type = ANY(%s)")
+        params.append(intent.chunk_types)
+    return where_parts, params
+
+
 def _retrieve_from_db(query: str, intent: QueryIntent, k: int, config: RetrievalConfig) -> list[EvidenceResult]:
     query_vector = None
     if config.dense:
@@ -295,24 +313,7 @@ def _retrieve_from_db(query: str, intent: QueryIntent, k: int, config: Retrieval
 
         query_vector = ollama.embeddings(model="nomic-embed-text", prompt=query)["embedding"]
 
-    where_parts = []
-    params: list[object] = []
-    if config.metadata:
-        if intent.players:
-            where_parts.append("(player = ANY(%s) OR text ILIKE ANY(%s))")
-            params.extend([intent.players, [f"%{p}%" for p in intent.players]])
-        if intent.teams:
-            where_parts.append("(team = ANY(%s) OR opponent = ANY(%s) OR text ILIKE ANY(%s))")
-            params.extend([intent.teams, intent.teams, [f"%{t}%" for t in intent.teams]])
-        if intent.date:
-            where_parts.append("date = %s")
-            params.append(intent.date)
-        if intent.season:
-            where_parts.append("season = %s")
-            params.append(intent.season)
-        if intent.chunk_types:
-            where_parts.append("chunk_type = ANY(%s)")
-            params.append(intent.chunk_types)
+    where_parts, params = database_filters(intent) if config.metadata else ([], [])
     where_sql = "WHERE " + " AND ".join(where_parts) if where_parts else ""
 
     if config.dense and config.keyword:
@@ -357,22 +358,62 @@ def _retrieve_from_db(query: str, intent: QueryIntent, k: int, config: Retrieval
     if config.rerank:
         df["score"] = df.apply(lambda row: float(row["score"]) + _rerank_boost(row, intent, query) + _metadata_boost(row, intent), axis=1)
         df = df.sort_values("score", ascending=False)
-    return [
-        EvidenceResult(
-            chunk_id=str(row["chunk_id"]),
-            chunk_type=str(row["chunk_type"]),
-            text=str(row["text"]),
-            score=float(row["score"]),
-            player=_clean(row.get("player")),
-            team=_clean(row.get("team")),
-            opponent=_clean(row.get("opponent")),
-            date=_clean(row.get("date")),
-            season=_clean(row.get("season")),
-            game_id=_clean(row.get("game_id")),
-            source_type=_clean(row.get("source_type")),
-        )
-        for _, row in df.head(k).iterrows()
+    return [_scored_evidence(row, float(row["score"])) for _, row in df.head(k).iterrows()]
+
+
+def _scored_evidence(row, score: float) -> EvidenceResult:
+    return EvidenceResult(
+        chunk_id=str(row["chunk_id"]),
+        chunk_type=str(row["chunk_type"]),
+        text=str(row["text"]),
+        score=score,
+        player=_clean(row.get("player")),
+        team=_clean(row.get("team")),
+        opponent=_clean(row.get("opponent")),
+        date=_clean(row.get("date")),
+        season=_clean(row.get("season")),
+        game_id=_clean(row.get("game_id")),
+        source_type=_clean(row.get("source_type")),
+    )
+
+
+def dense_candidates(
+    query_vector: list[float], intent: QueryIntent, *, metadata: bool, limit: int
+) -> list[EvidenceResult]:
+    """Strict benchmark recall. The callers validate the index and supply the query vector."""
+    filters, params = database_filters(intent) if metadata else ([], [])
+    criteria = " AND ".join(["embedding IS NOT NULL", *filters])
+    sql = f"""
+        SELECT chunk_id, chunk_type, text, player, team, opponent, date, season, game_id, source_type,
+               1 - (embedding <=> %s::vector) AS score
+        FROM nba_evidence_chunks
+        WHERE {criteria}
+        ORDER BY score DESC, chunk_id ASC
+        LIMIT %s
+    """
+    with closing(connect(psycopg2)) as conn, conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(sql, [query_vector, *params, limit])
+        return [_scored_evidence(row, float(row["score"])) for row in cur]
+
+
+def rank_candidates(
+    candidates: list[EvidenceResult], intent: QueryIntent, *, rerank: bool, k: int
+) -> list[EvidenceResult]:
+    if not rerank:
+        return candidates[:k]
+    rescored = [
+        replace(row, score=row.score + _rerank_boost(vars(row), intent, intent.query))
+        for row in candidates
     ]
+    return sorted(rescored, key=lambda row: (-row.score, row.chunk_id))[:k]
+
+
+def tfidf_candidates(query: str, *, limit: int) -> list[EvidenceResult]:
+    df = load_chunks()
+    vectorizer, matrix = _tfidf_index()
+    scores = cosine_similarity(vectorizer.transform([query]), matrix).ravel()
+    ordered = np.lexsort((df["chunk_id"].to_numpy(), -scores))[:limit]
+    return [_scored_evidence(df.iloc[idx], float(scores[idx])) for idx in ordered]
 
 
 def results_as_dicts(results: list[EvidenceResult]) -> list[dict]:

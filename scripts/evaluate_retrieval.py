@@ -367,7 +367,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate NBA retrieval ablations.")
     parser.add_argument("--write-eval", action="store_true", help="Regenerate the labeled eval JSONL.")
     parser.add_argument("--target-size", type=int, default=DEFAULT_EVAL_SIZE, help="Number of generated eval questions.")
+    parser.add_argument("--benchmark", action="store_true", help="Run the controlled dense benchmark.")
+    parser.add_argument("--eval-file", type=Path, default=EVAL_PATH)
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--challenge-from", type=Path, help="Development summary.json for the frozen holdout.")
+    parser.add_argument("--lexical-only", action="store_true", help="Run only the standalone TF-IDF control.")
+    parser.add_argument("--smoke", action="store_true", help="Run the first two questions against the full index.")
     args = parser.parse_args()
+    if args.benchmark:
+        from .benchmark_retrieval import run
+
+        if args.output_dir is None or args.write_eval:
+            parser.error("--benchmark requires --output-dir and uses an existing eval file.")
+        try:
+            run(args.eval_file, args.output_dir, args.challenge_from, args.lexical_only, args.smoke)
+        except Exception as exc:
+            parser.exit(1, f"Benchmark failed: {type(exc).__name__}: {exc}\n")
+        return
 
     questions = write_eval_set(target_size=args.target_size) if args.write_eval else load_eval_set()
     retrieval_cache: dict[tuple[str, tuple[bool, bool, bool, bool, int]], list[object]] = {}
