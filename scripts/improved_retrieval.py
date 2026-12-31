@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -12,6 +13,7 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from .database import connect
 from .query_understanding import QueryIntent, understand_query
 
 try:
@@ -24,15 +26,6 @@ except Exception:
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CHUNKS_PATH = PROJECT_ROOT / "data" / "evidence_chunks.csv"
-
-DB_CONFIG = {
-    "dbname": "postgres",
-    "user": "john",
-    "password": "",
-    "host": "localhost",
-    "port": "5432",
-}
-
 
 @dataclass
 class RetrievalConfig:
@@ -353,7 +346,7 @@ def _retrieve_from_db(query: str, intent: QueryIntent, k: int, config: Retrieval
         """
         params = [query, *params, max(k, config.candidate_limit)]
 
-    with psycopg2.connect(**DB_CONFIG) as conn:
+    with closing(connect(psycopg2)) as conn, conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(sql, params)
             rows = cur.fetchall()

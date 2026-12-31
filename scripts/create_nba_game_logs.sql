@@ -22,8 +22,11 @@ CREATE TABLE IF NOT EXISTS nba_evidence_chunks (
   source_type text NOT NULL,
   metadata jsonb DEFAULT '{}'::jsonb,
   search_vector tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED,
-  embedding vector(768)
+  embedding vector(768),
+  embedding_model text
 );
+
+ALTER TABLE nba_evidence_chunks ADD COLUMN IF NOT EXISTS embedding_model text;
 
 CREATE INDEX IF NOT EXISTS idx_nba_evidence_player ON nba_evidence_chunks (player);
 CREATE INDEX IF NOT EXISTS idx_nba_evidence_team ON nba_evidence_chunks (team);

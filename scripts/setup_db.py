@@ -1,26 +1,17 @@
-import psycopg2
+from contextlib import closing
 from pathlib import Path
 
-# Establish a connection to your PostgreSQL database
-conn = psycopg2.connect(
-    dbname="postgres",
-    user="john",
-    password="",
-    host="localhost", 
-    port="5432" 
-)
+import psycopg2
 
-schema_path = Path(__file__).resolve().with_name("create_nba_game_logs.sql")
-with schema_path.open("r") as file:
-    sql_script = file.read()
+from .database import connect
 
-# Create a cursor object and execute the SQL
-cur = conn.cursor()
-cur.execute(sql_script)
 
-# Commit the changes and close the connection
-conn.commit()
-cur.close()
-conn.close()
+def main() -> None:
+    schema_path = Path(__file__).with_name("create_nba_game_logs.sql")
+    with closing(connect(psycopg2)) as conn, conn, conn.cursor() as cur:
+        cur.execute(schema_path.read_text(encoding="utf-8"))
+    print("Database setup complete.")
 
-print("Database setup complete!")
+
+if __name__ == "__main__":
+    main()

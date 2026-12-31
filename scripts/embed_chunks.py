@@ -1,44 +1,49 @@
 from __future__ import annotations
 
-import ollama
+from contextlib import closing
 
-try:
-    import psycopg2
-except Exception as exc:
-    raise SystemExit("psycopg2 is required for database embedding. Install psycopg2-binary first.") from exc
+import psycopg2
+from psycopg2.extras import execute_values
 
+from .database import connect
+from .embeddings import embed_texts, model_digest
 
-DB_CONFIG = {
-    "dbname": "postgres",
-    "user": "john",
-    "password": "",
-    "host": "localhost",
-    "port": "5432",
-}
-
-BATCH_SIZE = 50
+BATCH_SIZE = 256
 
 
 def embed_chunks() -> None:
-    with psycopg2.connect(**DB_CONFIG) as conn:
-        with conn.cursor() as cur:
-            while True:
+    digest = model_digest()
+    total = 0
+    with closing(connect(psycopg2)) as conn:
+        while True:
+            with conn, conn.cursor() as cur:
                 cur.execute(
-                    "SELECT chunk_id, text FROM nba_evidence_chunks WHERE embedding IS NULL LIMIT %s",
-                    (BATCH_SIZE,),
+                    """
+                    SELECT chunk_id, text FROM nba_evidence_chunks
+                    WHERE embedding IS NULL OR embedding_model IS DISTINCT FROM %s
+                    ORDER BY chunk_id LIMIT %s FOR UPDATE SKIP LOCKED
+                    """,
+                    (digest, BATCH_SIZE),
                 )
                 rows = cur.fetchall()
                 if not rows:
-                    print("All evidence chunks are embedded.")
                     break
-                for chunk_id, text in rows:
-                    response = ollama.embeddings(model="nomic-embed-text", prompt=text)
-                    cur.execute(
-                        "UPDATE nba_evidence_chunks SET embedding = %s WHERE chunk_id = %s",
-                        (response["embedding"], chunk_id),
-                    )
-                conn.commit()
-                print(f"Embedded {len(rows)} chunks.")
+                vectors = embed_texts([text for _, text in rows])
+                execute_values(
+                    cur,
+                    """
+                    UPDATE nba_evidence_chunks AS chunk
+                    SET embedding = batch.vector::vector, embedding_model = batch.digest
+                    FROM (VALUES %s) AS batch(chunk_id, vector, digest)
+                    WHERE chunk.chunk_id = batch.chunk_id
+                    """,
+                    [(chunk_id, vector, digest) for (chunk_id, _), vector in zip(rows, vectors, strict=True)],
+                    page_size=BATCH_SIZE,
+                )
+            total += len(rows)
+            if total % (BATCH_SIZE * 8) == 0:
+                print(f"Embedded {total} chunks in this run.", flush=True)
+    print(f"Embedding run complete: {total} chunks updated with {digest}.")
 
 
 if __name__ == "__main__":
