@@ -1,0 +1,271 @@
+{
+  "n_questions": 48,
+  "smoke": false,
+  "eval_sha256": "246051323c62e745737a5d9b6d55eb63714812afda93f7700affcb62370fbce8",
+  "retrieval_summary_sha256": "38d4ed8650e00745b323cc13dcde1fb516900e6a50ebc7cb30b9b03e6278264d",
+  "revision": "52344b9d115234fe261df5b72b04c2506e819ab4",
+  "hardware": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
+  "backend": {
+    "backend": "pgvector",
+    "postgres": "16.11 (Homebrew)",
+    "pgvector": "0.8.1",
+    "embedding_model": "nomic-embed-text:latest",
+    "embedding_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+    "ollama_client": "0.6.0",
+    "indexed_chunks": 58550
+  },
+  "challenge": "dense_filter_rerank",
+  "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+  "mlx_lm": "0.30.2",
+  "adapter_files_sha256": {
+    "adapter_config.json": "d9bcb240853bd66d94c53fc0e6a0f16392925ad58a4d54134ba722395a69f905",
+    "adapters.safetensors": "6c86cb06cb7c57207c251c01f59e7e355dfd087840d6fa687f5cd492eb23ba79"
+  },
+  "temperature": 0,
+  "max_completion_tokens": 160,
+  "count_source": "MLX stream_generate; 0 for direct/no-context routes, null for unavailable calls",
+  "cold_model_load_plus_warmup_ms": 6911.833,
+  "model_warmup_error": null,
+  "request_conditions": "Warm sequential queries; live Ollama embed, DB recall and MLX generation without results cache.",
+  "lanes": {
+    "dense_top5": {
+      "n": 48,
+      "status_counts": {
+        "ok": 11,
+        "truncated": 12,
+        "format_error": 25
+      },
+      "backend_counts": {
+        "pgvector": 48
+      },
+      "answer_accuracy": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "fact_coverage": {
+        "n": 77,
+        "rate": 0.0
+      },
+      "citation_faithfulness": {
+        "n": 27,
+        "rate": 0.0
+      },
+      "correct_citation_coverage": {
+        "n": 27,
+        "rate": 0.0
+      },
+      "correct_refusal": {
+        "n": 8,
+        "rate": 0.125
+      },
+      "false_refusal": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "task_success": {
+        "n": 48,
+        "rate": 0.020833333333333332
+      },
+      "retrieval_ms": {
+        "n": 48,
+        "p50": 317.857,
+        "p95": 709.18
+      },
+      "end_to_end_ms": {
+        "n": 48,
+        "p50": 5517.079,
+        "p95": 7997.309
+      },
+      "model_calls": 48,
+      "changed_rankings": 0,
+      "prompt_tokens": {
+        "n": 48,
+        "mean": 826.96
+      },
+      "completion_tokens": {
+        "n": 48,
+        "mean": 98.04
+      }
+    },
+    "challenge_top5": {
+      "n": 48,
+      "status_counts": {
+        "format_error": 22,
+        "ok": 18,
+        "truncated": 8
+      },
+      "backend_counts": {
+        "pgvector": 48
+      },
+      "answer_accuracy": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "fact_coverage": {
+        "n": 77,
+        "rate": 0.09090909090909091
+      },
+      "citation_faithfulness": {
+        "n": 27,
+        "rate": 0.2222222222222222
+      },
+      "correct_citation_coverage": {
+        "n": 27,
+        "rate": 0.2222222222222222
+      },
+      "correct_refusal": {
+        "n": 8,
+        "rate": 0.5
+      },
+      "false_refusal": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "task_success": {
+        "n": 48,
+        "rate": 0.08333333333333333
+      },
+      "retrieval_ms": {
+        "n": 48,
+        "p50": 58.82,
+        "p95": 105.789
+      },
+      "end_to_end_ms": {
+        "n": 48,
+        "p50": 4502.97,
+        "p95": 7400.774
+      },
+      "model_calls": 44,
+      "changed_rankings": 0,
+      "prompt_tokens": {
+        "n": 48,
+        "mean": 682.06
+      },
+      "completion_tokens": {
+        "n": 48,
+        "mean": 85.62
+      }
+    },
+    "challenge_top3": {
+      "n": 48,
+      "status_counts": {
+        "format_error": 22,
+        "ok": 18,
+        "truncated": 8
+      },
+      "backend_counts": {
+        "pgvector": 48
+      },
+      "answer_accuracy": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "fact_coverage": {
+        "n": 77,
+        "rate": 0.07792207792207792
+      },
+      "citation_faithfulness": {
+        "n": 26,
+        "rate": 0.19230769230769232
+      },
+      "correct_citation_coverage": {
+        "n": 26,
+        "rate": 0.19230769230769232
+      },
+      "correct_refusal": {
+        "n": 8,
+        "rate": 0.5
+      },
+      "false_refusal": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "task_success": {
+        "n": 48,
+        "rate": 0.08333333333333333
+      },
+      "retrieval_ms": {
+        "n": 48,
+        "p50": 47.565,
+        "p95": 96.488
+      },
+      "end_to_end_ms": {
+        "n": 48,
+        "p50": 3971.367,
+        "p95": 7364.997
+      },
+      "model_calls": 44,
+      "changed_rankings": 0,
+      "prompt_tokens": {
+        "n": 48,
+        "mean": 583.04
+      },
+      "completion_tokens": {
+        "n": 48,
+        "mean": 87.33
+      }
+    },
+    "product": {
+      "n": 48,
+      "status_counts": {
+        "format_error": 12,
+        "ok": 30,
+        "truncated": 6
+      },
+      "backend_counts": {
+        "pgvector": 25,
+        "exact_lookup": 23
+      },
+      "answer_accuracy": {
+        "n": 40,
+        "rate": 0.35
+      },
+      "fact_coverage": {
+        "n": 77,
+        "rate": 0.42857142857142855
+      },
+      "citation_faithfulness": {
+        "n": 209,
+        "rate": 0.9090909090909091
+      },
+      "correct_citation_coverage": {
+        "n": 209,
+        "rate": 0.9090909090909091
+      },
+      "correct_refusal": {
+        "n": 8,
+        "rate": 0.5
+      },
+      "false_refusal": {
+        "n": 40,
+        "rate": 0.0
+      },
+      "task_success": {
+        "n": 48,
+        "rate": 0.375
+      },
+      "retrieval_ms": {
+        "n": 48,
+        "p50": 52.649,
+        "p95": 105.448
+      },
+      "end_to_end_ms": {
+        "n": 48,
+        "p50": 2078.555,
+        "p95": 7449.444
+      },
+      "model_calls": 25,
+      "changed_rankings": 0,
+      "prompt_tokens": {
+        "n": 48,
+        "mean": 421.1
+      },
+      "completion_tokens": {
+        "n": 48,
+        "mean": 54.58
+      }
+    }
+  },
+  "gold_reruns": 3,
+  "run_seconds": 804.063
+}

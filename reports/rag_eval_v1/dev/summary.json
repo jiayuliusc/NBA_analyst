@@ -1,0 +1,308 @@
+{
+  "split": "development",
+  "smoke": false,
+  "n_questions": 60,
+  "eval_file": "data/retrieval_eval.jsonl",
+  "eval_sha256": "521b714dc69fd7c2f1993b089b58d79747bba9b050d19f7c43fa807e37eb9d5c",
+  "snapshot": {
+    "evidence": {
+      "file": "evidence_chunks.csv",
+      "rows": 58550,
+      "from": "2024-10-22",
+      "through": "2026-01-04",
+      "sha256": "faeec3608701a567a3f52d04aba6975ddab0387cd6f76209be71f2db62b785a0"
+    },
+    "box_scores": {
+      "file": "cleaned_player_statistics.csv",
+      "rows": 51421,
+      "from": "2024-10-22",
+      "through": "2026-01-04",
+      "sha256": "893d4cf09139f1b0302593ce32ebf7ad22ec05e09be50c2818946af1054a2deb"
+    }
+  },
+  "backend": {
+    "backend": "pgvector",
+    "postgres": "16.11 (Homebrew)",
+    "pgvector": "0.8.1",
+    "embedding_model": "nomic-embed-text:latest",
+    "embedding_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+    "ollama_client": "0.6.0",
+    "indexed_chunks": 58550
+  },
+  "base_revision": "6822dce",
+  "revision": "9c8d5a0b33b30a94704ee9aa68987a0f98a22c96",
+  "hardware": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
+  "versions": {
+    "numpy": "2.2.1",
+    "pandas": "2.2.3",
+    "scikit-learn": "1.8.0"
+  },
+  "seed": 20260104,
+  "bootstrap_samples": 2000,
+  "candidate_limit": 80,
+  "k": 10,
+  "challenge": "dense_filter_rerank",
+  "challenge_source_sha256": null,
+  "metrics": [
+    {
+      "config": "tfidf",
+      "category": "all",
+      "n": 60,
+      "recall@5": 0.36666666666666664,
+      "MRR@10": 0.35833333333333334,
+      "nDCG@10": 0.3642701197851337,
+      "candidate_recall@80": 0.4
+    },
+    {
+      "config": "tfidf",
+      "category": "player stats",
+      "n": 21,
+      "recall@5": 0.3333333333333333,
+      "MRR@10": 0.30952380952380953,
+      "nDCG@10": 0.32648605652895346,
+      "candidate_recall@80": 0.42857142857142855
+    },
+    {
+      "config": "dense",
+      "category": "all",
+      "n": 60,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.005555555555555555
+    },
+    {
+      "config": "dense",
+      "category": "player stats",
+      "n": 21,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense_filter",
+      "category": "all",
+      "n": 60,
+      "recall@5": 0.6055555555555555,
+      "MRR@10": 0.6083333333333333,
+      "nDCG@10": 0.6049346985160977,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense_filter",
+      "category": "player stats",
+      "n": 21,
+      "recall@5": 1.0,
+      "MRR@10": 1.0,
+      "nDCG@10": 1.0,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense_rerank",
+      "category": "all",
+      "n": 60,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.005555555555555555
+    },
+    {
+      "config": "dense_rerank",
+      "category": "player stats",
+      "n": 21,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense_filter_rerank",
+      "category": "all",
+      "n": 60,
+      "recall@5": 1.0,
+      "MRR@10": 0.9194444444444444,
+      "nDCG@10": 0.9402751379166701,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense_filter_rerank",
+      "category": "player stats",
+      "n": 21,
+      "recall@5": 1.0,
+      "MRR@10": 0.9126984126984127,
+      "nDCG@10": 0.934806178741498,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "tfidf",
+      "category": "season averages",
+      "n": 15,
+      "recall@5": 1.0,
+      "MRR@10": 1.0,
+      "nDCG@10": 1.0,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense",
+      "category": "season averages",
+      "n": 15,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense_filter",
+      "category": "season averages",
+      "n": 15,
+      "recall@5": 1.0,
+      "MRR@10": 1.0,
+      "nDCG@10": 1.0,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense_rerank",
+      "category": "season averages",
+      "n": 15,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense_filter_rerank",
+      "category": "season averages",
+      "n": 15,
+      "recall@5": 1.0,
+      "MRR@10": 1.0,
+      "nDCG@10": 1.0,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "tfidf",
+      "category": "team performance",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense",
+      "category": "team performance",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense_filter",
+      "category": "team performance",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense_rerank",
+      "category": "team performance",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense_filter_rerank",
+      "category": "team performance",
+      "n": 12,
+      "recall@5": 1.0,
+      "MRR@10": 0.75,
+      "nDCG@10": 0.8154648767857288,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "tfidf",
+      "category": "matchup history",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.0
+    },
+    {
+      "config": "dense",
+      "category": "matchup history",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.027777777777777776
+    },
+    {
+      "config": "dense_filter",
+      "category": "matchup history",
+      "n": 12,
+      "recall@5": 0.027777777777777776,
+      "MRR@10": 0.041666666666666664,
+      "nDCG@10": 0.02467349258048877,
+      "candidate_recall@80": 1.0
+    },
+    {
+      "config": "dense_rerank",
+      "category": "matchup history",
+      "n": 12,
+      "recall@5": 0.0,
+      "MRR@10": 0.0,
+      "nDCG@10": 0.0,
+      "candidate_recall@80": 0.027777777777777776
+    },
+    {
+      "config": "dense_filter_rerank",
+      "category": "matchup history",
+      "n": 12,
+      "recall@5": 1.0,
+      "MRR@10": 1.0,
+      "nDCG@10": 1.0,
+      "candidate_recall@80": 1.0
+    }
+  ],
+  "paired_effects": {
+    "filter_alone": {
+      "n": 60,
+      "delta_pp": 60.55555555555555,
+      "ci95_pp": [
+        48.333333333333336,
+        72.22222222222221
+      ]
+    },
+    "rerank_alone": {
+      "n": 60,
+      "delta_pp": 0.0,
+      "ci95_pp": [
+        0.0,
+        0.0
+      ]
+    },
+    "interaction": {
+      "n": 60,
+      "delta_pp": 39.44444444444445,
+      "ci95_pp": [
+        27.77777777777778,
+        51.66666666666667
+      ]
+    },
+    "rerank_with_filter": {
+      "n": 60,
+      "delta_pp": 39.44444444444445,
+      "ci95_pp": [
+        27.77777777777778,
+        51.66666666666667
+      ]
+    }
+  },
+  "run_seconds": 12.105
+}

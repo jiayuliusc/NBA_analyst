@@ -3,3 +3,4 @@ numpy
 scikit-learn
 ollama
 psycopg2-binary
+tabulate
