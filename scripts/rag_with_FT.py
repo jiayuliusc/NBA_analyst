@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .eval_data import sha256
 from .improved_retrieval import EvidenceResult, retrieve_evidence
 from .query_understanding import understand_query
 
@@ -40,6 +41,11 @@ def _resolve_adapter_path() -> str:
         "or create ./adapters by training with --adapter-path adapters. "
         f"Tried: {configured_path}"
     )
+
+
+def adapter_fingerprints() -> dict[str, str]:
+    adapter = Path(_resolve_adapter_path())
+    return {path.name: sha256(path) for path in sorted(adapter.glob("adapter*")) if path.is_file()}
 
 
 def _get_model():

@@ -24,7 +24,7 @@ from .query_understanding import understand_query
 from .rag_with_FT import (
     MAX_TOKENS,
     MODEL_ID,
-    _resolve_adapter_path,
+    adapter_fingerprints,
     direct_response,
     evidence_context,
     generate_with_context,
@@ -217,12 +217,13 @@ def run(eval_file: Path, retrieval_results: Path, output_dir: Path, smoke: bool)
     adapter_hashes = {}
     model_version = version("mlx-lm") if _has_mlx() else None
     try:
-        adapter = _resolve_adapter_path()
-        adapter_hashes = {path.name: sha256(path) for path in sorted(adapter.glob("adapter*")) if path.is_file()}
+        adapter_hashes = adapter_fingerprints()
         generate_with_context("How many points did Example Player score?",
                               "[0000000000000000] Example Player scored 1 point.", structured=True)
     except Exception as exc:
         model_error = f"{type(exc).__name__}: {exc}"
+        if smoke:
+            raise RuntimeError(f"Model smoke warm-up failed: {model_error}") from exc
         print(f"Model warm-up failed: {model_error}", flush=True)
     cold_ms = _ms(cold_start)
 

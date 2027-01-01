@@ -1,7 +1,10 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from scripts.answer_scoring import parse_generation, score_answer
 from scripts.improved_retrieval import EvidenceResult
+from scripts.rag_with_FT import adapter_fingerprints
 
 
 class AnswerScoringTests(unittest.TestCase):
@@ -55,3 +58,10 @@ class AnswerScoringTests(unittest.TestCase):
         self.assertEqual(claims[0]["metric"], "points")
         self.assertEqual(claims[0]["source_ids"], ["10441637907f0202"])
         self.assertEqual(errors, ["I guess the rest."])
+
+
+class AdapterProvenanceTests(unittest.TestCase):
+    def test_string_adapter_path_produces_digests(self):
+        path = Path(__file__).resolve().parents[1] / "adapters_smoke"
+        with patch("scripts.rag_with_FT._resolve_adapter_path", return_value=str(path)):
+            self.assertEqual(set(adapter_fingerprints()), {"adapter_config.json", "adapters.safetensors"})
